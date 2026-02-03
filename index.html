@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Knowledge Constellation</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050510; /* Глибокий космос */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        canvas {
+            display: block;
+            cursor: grab;
+        }
+        canvas:active {
+            cursor: grabbing;
+        }
+        #tooltip {
+            position: absolute;
+            pointer-events: none;
+            background: rgba(0, 0, 0, 0.8);
+            border: 1px solid #fff;
+            color: #fff;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-size: 14px;
+            display: none;
+            z-index: 10;
+            box-shadow: 0 0 10px rgba(255, 255, 255, 0.2);
+        }
+    </style>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+<body>
+
+<div id="tooltip"></div>
+<canvas id="universe"></canvas>
+
+<script>
+    // --- 1. КОНФІГУРАЦІЯ ТА ДАНІ ---
+
+    const CLUSTERS = {
+        WARRIOR: { id: 'Warrior', color: '#ff4d00', label: 'СУЗІР\'Я ВОЇНА (ЗСУ)', x: -300, y: 100 },
+        MASTER: { id: 'Master', color: '#00e5ff', label: 'СУЗІР\'Я МАЙСТРА (JS)', x: 300, y: -200 },
+        SEEKER: { id: 'Seeker', color: '#9d00ff', label: 'СУЗІР\'Я ШУКАЧА (Внутрішній шлях)', x: 100, y: 300 },
+        CENTER: { id: 'Center', color: '#ffffff', label: 'ТИ ТУТ', x: 0, y: 0 }
+    };
+
+    // Приклад даних (замініть на ваші реальні дані з сайту)
+    const rawData = [
+        { id: "main", title: "ТИ ТУТ", cluster: "CENTER", size: 25, url: "#" },
+        
+        // Воїн
+        { id: "w1", title: "Мій перший місяць", cluster: "WARRIOR", size: 15, url: "https://learn-to-control-yourself.com/warrior/1" },
+        { id: "w2", title: "Шлях військового", cluster: "WARRIOR", size: 12, url: "#" },
+        { id: "w3", title: "Дисципліна", cluster: "WARRIOR", size: 10, url: "#" },
+        
+        // Майстер
+        { id: "m1", title: "JS за 40 років", cluster: "MASTER", size: 18, url: "#" },
+        { id: "m2", title: "Async/Await", cluster: "MASTER", size: 12, url: "#" },
+        { id: "m3", title: "Canvas API", cluster: "MASTER", size: 14, url: "#" },
+        
+        // Шукач
+        { id: "s1", title: "Перемога над собою", cluster: "SEEKER", size: 20, url: "#" },
+        { id: "s2", title: "Медитація", cluster: "SEEKER", size: 12, url: "#" },
+        { id: "s3", title: "Щастя", cluster: "SEEKER", size: 10, url: "#" }
+    ];
+
+    // Генерація зв'язків (у реальному проєкті вони приходять з бекенду)
+    const linksData = [
+        { source: "main", target: "w1" },
+        { source: "main", target: "m1" },
+        { source: "main", target: "s1" },
+        { source: "w1", target: "w2" },
+        { source: "w1", target: "w3" },
+        { source: "m1", target: "m2" },
+        { source: "m1", target: "m3" },
+        { source: "s1", target: "s2" },
+        { source: "s1", target: "s3" }
+    ];
+
+    // Генерація "супутників" (цитат)
+    rawData.forEach(node => {
+        if(node.cluster === 'CENTER') return;
+        node.satellites = [];
+        const count = Math.floor(Math.random() * 3) + 1; // 1-3 цитати на статтю
+        for(let i=0; i<count; i++) {
+            node.satellites.push({
+                angle: Math.random() * Math.PI * 2,
+                speed: 0.02 + Math.random() * 0.03,
+                distance: node.size * 1.5 + Math.random() * 10
+            });
+        }
+    });
+
+    // --- 2. НАЛАШТУВАННЯ CANVAS ---
+
+    const canvas = document.getElementById('universe');
+    const ctx = canvas.getContext('2d');
+    const tooltip = document.getElementById('tooltip');
+
+    let width, height;
+    let transform = d3.zoomIdentity; // Зберігає поточний zoom/pan
+
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // --- 3. ФІЗИКА (D3 FORCE) ---
+
+    const simulation = d3.forceSimulation(rawData)
+        .force("charge", d3.forceManyBody().strength(-400)) // Відштовхування
+        .force("link", d3.forceLink(linksData).id(d => d.id).distance(100))
+        .force("center", d3.forceCenter(width / 2, height / 2).strength(0.05)) // Глобальний центр
+        .force("cluster", alpha => {
+            // Кастомна сила для групування по кольорових кластерах
+            rawData.forEach(d => {
+                const cluster = CLUSTERS[d.cluster];
+                if (!cluster) return;
+                // Тягнемо вузол до центру його кластера
+                d.vx -= (d.x - (width/2 + cluster.x)) * 0.002 * alpha;
+                d.vy -= (d.y - (height/2 + cluster.y)) * 0.002 * alpha;
+            });
+        });
+
+    // --- 4. ЗОРЯНИЙ ПИЛ (FON) ---
+    const dustParticles = Array.from({ length: 150 }, () => ({
+        x: Math.random() * width * 2 - width/2,
+        y: Math.random() * height * 2 - height/2,
+        size: Math.random() * 1.5,
+        alpha: Math.random() * 0.5 + 0.1,
+        vx: (Math.random() - 0.5) * 0.2,
+        vy: (Math.random() - 0.5) * 0.2
+    }));
+
+    // --- 5. РЕНДЕРИНГ ---
+
+    let hoveredNode = null;
+
+    function draw() {
+        ctx.save();
+        ctx.clearRect(0, 0, width, height);
+        
+        // Застосовуємо Zoom/Pan
+        ctx.translate(transform.x, transform.y);
+        ctx.scale(transform.k, transform.k);
+
+        // 1. Малюємо пил (задній фон)
+        ctx.fillStyle = "white";
+        dustParticles.forEach(p => {
+            p.x += p.vx;
+            p.y += p.vy;
+            // Loop particles around simplistic logic for demo
+            ctx.globalAlpha = p.alpha;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+            ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+
+        // 2. Малюємо зв'язки
+        ctx.lineWidth = 1;
+        linksData.forEach(link => {
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
+            if (hoveredNode && (link.source.id === hoveredNode.id || link.target.id === hoveredNode.id)) {
+                ctx.strokeStyle = "rgba(255, 255, 255, 0.6)"; // Підсвічування зв'язків
+            }
+            ctx.beginPath();
+            ctx.moveTo(link.source.x, link.source.y);
+            ctx.lineTo(link.target.x, link.target.y);
+            ctx.stroke();
+        });
+
+        // 3. Малюємо Вузли (Зірки) та Супутники
+        rawData.forEach(node => {
+            const color = CLUSTERS[node.cluster].color;
+            
+            // Світіння (Glow)
+            ctx.shadowBlur = node.size * 1.5;
+            ctx.shadowColor = color;
+            
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(node.x, node.y, node.size, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Скидаємо shadow для тексту і супутників
+            ctx.shadowBlur = 0;
+
+            // Супутники (Цитати)
+            if (node.satellites) {
+                ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+                node.satellites.forEach(sat => {
+                    sat.angle += sat.speed;
+                    const sx = node.x + Math.cos(sat.angle) * sat.distance;
+                    const sy = node.y + Math.sin(sat.angle) * sat.distance;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 2, 0, Math.PI * 2); // Маленька точка
+                    ctx.fill();
+                });
+            }
+
+            // Текст (Назва)
+            if (node.size > 12 || (hoveredNode && hoveredNode.id === node.id)) {
+                ctx.fillStyle = "#ffffff";
+                ctx.font = `12px sans-serif`;
+                ctx.textAlign = "center";
+                ctx.fillText(node.title, node.x, node.y + node.size + 15);
+            }
+        });
+
+        ctx.restore();
+        requestAnimationFrame(draw);
+    }
+
+    // Запуск циклу малювання
+    simulation.on("tick", () => {
+        // Ми просто запускаємо анімацію, розрахунки йдуть в D3, а малюємо ми в requestAnimationFrame
+    });
+    draw(); // Start loop
+
+    // --- 6. ІНТЕРАКТИВНІСТЬ ---
+
+    // Zoom & Pan через D3 Zoom
+    const zoom = d3.zoom()
+        .scaleExtent([0.1, 4])
+        .on("zoom", (e) => {
+            transform = e.transform;
+            // Перемальовка відбувається в requestAnimationFrame
+        });
+
+    d3.select(canvas).call(zoom);
+
+    // Визначення вузла під курсором
+    function getNodeAtPos(x, y) {
+        // Конвертуємо координати екрану в координати світу (враховуючи zoom/pan)
+        const wx = (x - transform.x) / transform.k;
+        const wy = (y - transform.y) / transform.k;
+
+        let found = null;
+        // Шукаємо з кінця (хто зверху)
+        for (let i = rawData.length - 1; i >= 0; i--) {
+            const node = rawData[i];
+            const dist = Math.hypot(wx - node.x, wy - node.y);
+            if (dist < node.size + 5) { // +5 пікселів похибка
+                found = node;
+                break;
+            }
+        }
+        return found;
+    }
+
+    // Mouse Move (Hover)
+    canvas.addEventListener('mousemove', (e) => {
+        const node = getNodeAtPos(e.clientX, e.clientY);
+        
+        if (node) {
+            canvas.style.cursor = 'pointer';
+            hoveredNode = node;
+            
+            // Tooltip
+            tooltip.style.display = 'block';
+            tooltip.style.left = e.clientX + 15 + 'px';
+            tooltip.style.top = e.clientY + 15 + 'px';
+            tooltip.innerHTML = `<strong>${node.title}</strong><br/><span style="color:${CLUSTERS[node.cluster].color}">${CLUSTERS[node.cluster].id}</span>`;
+        } else {
+            canvas.style.cursor = 'default'; // або grab, якщо реалізований драг
+            hoveredNode = null;
+            tooltip.style.display = 'none';
+        }
+    });
+
+    // Click
+    canvas.addEventListener('click', (e) => {
+        const node = getNodeAtPos(e.clientX, e.clientY);
+        if (node && node.url !== "#") {
+            window.open(node.url, '_blank');
+        }
+    });
+
+</script>
+</body>
+</html>
